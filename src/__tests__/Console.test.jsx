@@ -2,17 +2,29 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import Console from '../components/Console'
 
+function renderConsole(overrides = {}) {
+  const props = {
+    sessionId: 'test-session',
+    entries: [],
+    onAddEntry: vi.fn(),
+    onNewSession: vi.fn(),
+    ...overrides,
+  }
+  render(<Console {...props} />)
+  return props
+}
+
 describe('Console', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
   })
 
   it('renders the input prompt', () => {
-    render(<Console />)
+    renderConsole()
     expect(screen.getByRole('textbox')).toBeInTheDocument()
   })
 
-  it('submits code on Enter and displays result', async () => {
+  it('calls onAddEntry after eval', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
       json: () =>
@@ -22,24 +34,38 @@ describe('Console', () => {
         }),
     })
 
-    render(<Console />)
+    const props = renderConsole()
     const input = screen.getByRole('textbox')
 
     fireEvent.change(input, { target: { value: '40 + 2' } })
     fireEvent.keyDown(input, { key: 'Enter' })
 
     await waitFor(() => {
-      expect(screen.getByText('42')).toBeInTheDocument()
+      expect(props.onAddEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ code: '40 + 2' }),
+      )
     })
-
-    // Input code should be shown in the log
-    expect(screen.getByText('40 + 2')).toBeInTheDocument()
   })
 
-  it('does not submit on Shift+Enter (allows multiline)', () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+  it('renders provided entries', () => {
+    renderConsole({
+      entries: [
+        {
+          code: 'hello',
+          result: {
+            root: 'a',
+            serialized: { a: { type: 'number', value: 99 } },
+          },
+        },
+      ],
+    })
+    expect(screen.getByText('hello')).toBeInTheDocument()
+    expect(screen.getByText('99')).toBeInTheDocument()
+  })
 
-    render(<Console />)
+  it('does not submit on Shift+Enter', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    renderConsole()
     const input = screen.getByRole('textbox')
 
     fireEvent.change(input, { target: { value: 'line1' } })
@@ -48,34 +74,13 @@ describe('Console', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('shows an error result when the API returns an error type', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: () =>
-        Promise.resolve({
-          root: 'e',
-          serialized: {
-            e: {
-              type: 'error',
-              value: {
-                name: 'TypeError',
-                message: 'oops',
-                stack: 'TypeError: oops\n    at eval:1',
-              },
-            },
-          },
-        }),
-    })
-
-    render(<Console />)
+  it('calls onNewSession when /new is submitted', () => {
+    const props = renderConsole()
     const input = screen.getByRole('textbox')
 
-    fireEvent.change(input, { target: { value: 'bad()' } })
+    fireEvent.change(input, { target: { value: '/new' } })
     fireEvent.keyDown(input, { key: 'Enter' })
 
-    await waitFor(() => {
-      expect(screen.getByText('TypeError')).toBeInTheDocument()
-      expect(screen.getByText('oops')).toBeInTheDocument()
-    })
+    expect(props.onNewSession).toHaveBeenCalled()
   })
 })

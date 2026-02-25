@@ -3,33 +3,32 @@ import { evaluate } from '../api'
 import InputLine from './InputLine'
 import OutputEntry from './OutputEntry'
 
-const SESSION_ID = 'flatval-session'
-
-export default function Console() {
-  const [entries, setEntries] = useState([])
+export default function Console({ sessionId, entries, onAddEntry, onNewSession }) {
   const [loading, setLoading] = useState(false)
 
   async function handleSubmit(code) {
+    if (code === '/new') {
+      onNewSession()
+      return
+    }
+
     setLoading(true)
     try {
-      const result = await evaluate(code, SESSION_ID)
-      setEntries((prev) => [...prev, { code, result }])
+      const result = await evaluate(code, sessionId)
+      onAddEntry({ code, result })
     } catch (err) {
-      setEntries((prev) => [
-        ...prev,
-        {
-          code,
-          result: {
-            root: 'err',
-            serialized: {
-              err: {
-                type: 'error',
-                value: { name: 'NetworkError', message: err.message, stack: '' },
-              },
+      onAddEntry({
+        code,
+        result: {
+          root: 'err',
+          serialized: {
+            err: {
+              type: 'error',
+              value: { name: 'NetworkError', message: err.message, stack: '' },
             },
           },
         },
-      ])
+      })
     } finally {
       setLoading(false)
     }
